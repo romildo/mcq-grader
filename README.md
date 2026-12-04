@@ -567,9 +567,42 @@ top-right
 bottom-left
 ```
 
-Successful runs print messages indicating detected-fiducial alignment. If a
-marker cannot be detected, MCQ Grader tries legacy marker-zone alignment and
-then feature-based affine alignment.
+Detection searches the outer 15% of each corner at grayscale thresholds
+100, 127, 150, 175, and 200. Candidates must be solid, approximately square,
+near the expected position, and stable across at least two thresholds. The
+student marker size and position are compared with the actual template markers.
+Ranked marker combinations are tried until one has plausible geometry.
+
+All alignment methods reject implausible transformations. The current limits,
+relative to the page-size conversion, are 0.90–1.10 for each axis scale,
+5 degrees of rotation, 0.05 absolute shear (normalized column dot product),
+and 10% maximum corner displacement along either axis. Singular and reflected
+transforms are rejected. These are conservative defaults intended for normally
+oriented scans, not arbitrary cropped or rotated pages.
+
+Successful runs log marker centers, thresholds, scale, rotation, and shear.
+If direct fiducial alignment fails, MCQ Grader tries legacy marker-zone
+alignment (when available) and then feature-based affine alignment. The feature
+fallback additionally requires at least 10 RANSAC inliers, a 30% inlier ratio,
+and inliers spanning at least 25% of both template dimensions.
+
+If all methods fail, `make verify` preserves the original page position and
+labels it `ALIGNMENT FAILED - MANUAL REVIEW`, without drawing misleading zone
+rectangles. `make grade` stops with a nonzero exit status and lists failed
+image filenames; it does not write a new results CSV. Existing CSVs from
+previous runs are not removed and must not be treated as fresh grades.
+Inspect the failed scans, correct or rescan them, invalidate the affected
+image cache if necessary, and rerun verification before grading.
+
+The geometry checks reduce gross false alignments but cannot guarantee
+correct marker identity or local zone accuracy. Always inspect verification
+pages before trusting grades.
+
+Run the synthetic alignment regression tests from the repository root:
+
+```bash
+python -m unittest discover -s tests -v
+```
 
 When verification rectangles drift progressively down or across the page,
 check the alignment messages first. A feature-based fallback may be less
