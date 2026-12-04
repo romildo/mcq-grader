@@ -127,7 +127,10 @@ def main(args):
     student_image_paths = omr_utils.manage_image_cache(args.student_sheets_pdf, args.images_dir, args.images_prefix)
 
     template_img = cv2.imread(template_image_path)
+    if template_img is None:
+        raise SystemExit(f"ERROR: Cannot read template image {template_image_path}.")
     verification_images_pil = []
+    failed_sheets = []
     registration_padding = cap_registration_padding(ZONES_MAP, args.padding)
 
     for image_path in student_image_paths:
@@ -135,8 +138,25 @@ def main(args):
         print(f"Processing and drawing zones on: {filename}...")
         student_sheet = cv2.imread(image_path)
 
-        aligned_sheet = omr_utils.align_image(student_sheet, template_img, ZONES_MAP)
-        zoned_sheet = draw_zones(aligned_sheet.copy(), ZONES_MAP, args.padding, registration_padding)
+        try:
+            aligned_sheet = omr_utils.align_image(student_sheet, template_img, ZONES_MAP)
+            zoned_sheet = draw_zones(aligned_sheet.copy(), ZONES_MAP, args.padding, registration_padding)
+        except omr_utils.AlignmentError as exc:
+            print(f"ERROR: {filename}: {exc}", file=sys.stderr)
+            failed_sheets.append(filename)
+            # Retain the page in its original position, without misleading zones.
+            if student_sheet is None:
+                zoned_sheet = template_img.copy()
+                zoned_sheet[:] = 255
+            else:
+                zoned_sheet = student_sheet.copy()
+            h, w = zoned_sheet.shape[:2]
+            banner_h = max(40, int(h * 0.055))
+            cv2.rectangle(zoned_sheet, (0, 0), (w, banner_h), (0, 0, 180), -1)
+            cv2.putText(zoned_sheet, "ALIGNMENT FAILED - MANUAL REVIEW",
+                        (int(w * 0.025), int(banner_h * 0.7)),
+                        cv2.FONT_HERSHEY_SIMPLEX, w / 1000, (255, 255, 255),
+                        max(1, w // 500), cv2.LINE_AA)
 
         img_rgb = cv2.cvtColor(zoned_sheet, cv2.COLOR_BGR2RGB)
         verification_images_pil.append(Image.fromarray(img_rgb))
@@ -168,6 +188,10 @@ def main(args):
             output_filename = os.path.join(args.output, f"verification_{os.path.splitext(base_name)[0]}.jpg")
             pil_img.save(output_filename, "JPEG")
         print("Images saved.")
+
+    if failed_sheets:
+        print("WARNING: Alignment failed for: " + ", ".join(failed_sheets)
+              + ". Review the flagged verification pages before grading.", file=sys.stderr)
 
 
 if __name__ == "__main__":

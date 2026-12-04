@@ -187,7 +187,10 @@ def main(args):
     student_image_paths = omr_utils.manage_image_cache(args.student_sheets_pdf, args.images_dir, args.images_prefix)
 
     template = cv2.imread(template_image_path)
+    if template is None:
+        raise SystemExit(f"ERROR: Cannot read template image {template_image_path}.")
     all_results = []
+    failed_sheets = []
 
     registration_padding = args.registration_padding
     if registration_padding is None:
@@ -198,7 +201,12 @@ def main(args):
         print(f"Processing: {filename}...")
         student_sheet = cv2.imread(image_path)
 
-        aligned = omr_utils.align_image(student_sheet, template, ZONES_MAP)
+        try:
+            aligned = omr_utils.align_image(student_sheet, template, ZONES_MAP)
+        except omr_utils.AlignmentError as exc:
+            print(f"ERROR: {filename}: {exc}", file=sys.stderr)
+            failed_sheets.append(filename)
+            continue
 
         # Find all numbers in the filename (without extension) and take the last one.
         numbers_in_filename = re.findall(r'\d+', os.path.splitext(filename)[0])
@@ -265,6 +273,11 @@ def main(args):
             **answers
         }
         all_results.append(result)
+
+    if failed_sheets:
+        print("\nERROR: Alignment failed for: " + ", ".join(failed_sheets), file=sys.stderr)
+        raise SystemExit("No results CSV written or updated. Review the failed sheets "
+                         "with make verify before grading.")
 
     pd.DataFrame(all_results).to_csv(args.output_csv, index=False)
     print(f"\nProcessing complete! Output saved to '{args.output_csv}'.")
